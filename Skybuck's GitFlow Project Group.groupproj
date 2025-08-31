@@ -1,0 +1,108 @@
+﻿<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+    <PropertyGroup>
+        <ProjectGuid>{17D5746E-B823-4691-8971-09FB40CAD7EE}</ProjectGuid>
+    </PropertyGroup>
+    <ItemGroup>
+        <Projects Include="git-back-to.dproj">
+            <Dependencies/>
+        </Projects>
+        <Projects Include="git-new-contribution.dproj">
+            <Dependencies/>
+        </Projects>
+        <Projects Include="git-set-active.dproj">
+            <Dependencies/>
+        </Projects>
+        <Projects Include="git-set-merged.dproj">
+            <Dependencies/>
+        </Projects>
+        <Projects Include="git-set-rejected.dproj">
+            <Dependencies/>
+        </Projects>
+        <Projects Include="git-set-revive.dproj">
+            <Dependencies/>
+        </Projects>
+        <Projects Include="git-the-future.dproj">
+            <Dependencies/>
+        </Projects>
+    </ItemGroup>
+    <ProjectExtensions>
+        <Borland.Personality>Default.Personality.12</Borland.Personality>
+        <Borland.ProjectType/>
+        <BorlandProject>
+            <Default.Personality/>
+        </BorlandProject>
+    </ProjectExtensions>
+    <Target Name="git-back-to">
+        <MSBuild Projects="git-back-to.dproj"/>
+    </Target>
+    <Target Name="git-back-to:Clean">
+        <MSBuild Projects="git-back-to.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="git-back-to:Make">
+        <MSBuild Projects="git-back-to.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="git-new-contribution">
+        <MSBuild Projects="git-new-contribution.dproj"/>
+    </Target>
+    <Target Name="git-new-contribution:Clean">
+        <MSBuild Projects="git-new-contribution.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="git-new-contribution:Make">
+        <MSBuild Projects="git-new-contribution.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="git-set-active">
+        <MSBuild Projects="git-set-active.dproj"/>
+    </Target>
+    <Target Name="git-set-active:Clean">
+        <MSBuild Projects="git-set-active.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="git-set-active:Make">
+        <MSBuild Projects="git-set-active.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="git-set-merged">
+        <MSBuild Projects="git-set-merged.dproj"/>
+    </Target>
+    <Target Name="git-set-merged:Clean">
+        <MSBuild Projects="git-set-merged.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="git-set-merged:Make">
+        <MSBuild Projects="git-set-merged.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="git-set-rejected">
+        <MSBuild Projects="git-set-rejected.dproj"/>
+    </Target>
+    <Target Name="git-set-rejected:Clean">
+        <MSBuild Projects="git-set-rejected.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="git-set-rejected:Make">
+        <MSBuild Projects="git-set-rejected.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="git-set-revive">
+        <MSBuild Projects="git-set-revive.dproj"/>
+    </Target>
+    <Target Name="git-set-revive:Clean">
+        <MSBuild Projects="git-set-revive.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="git-set-revive:Make">
+        <MSBuild Projects="git-set-revive.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="git-the-future">
+        <MSBuild Projects="git-the-future.dproj"/>
+    </Target>
+    <Target Name="git-the-future:Clean">
+        <MSBuild Projects="git-the-future.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="git-the-future:Make">
+        <MSBuild Projects="git-the-future.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="Build">
+        <CallTarget Targets="git-back-to;git-new-contribution;git-set-active;git-set-merged;git-set-rejected;git-set-revive;git-the-future"/>
+    </Target>
+    <Target Name="Clean">
+        <CallTarget Targets="git-back-to:Clean;git-new-contribution:Clean;git-set-active:Clean;git-set-merged:Clean;git-set-rejected:Clean;git-set-revive:Clean;git-the-future:Clean"/>
+    </Target>
+    <Target Name="Make">
+        <CallTarget Targets="git-back-to:Make;git-new-contribution:Make;git-set-active:Make;git-set-merged:Make;git-set-rejected:Make;git-set-revive:Make;git-the-future:Make"/>
+    </Target>
+    <Import Project="$(BDS)\Bin\CodeGear.Group.Targets" Condition="Exists('$(BDS)\Bin\CodeGear.Group.Targets')"/>
+</Project>
