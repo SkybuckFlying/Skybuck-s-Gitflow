@@ -44,6 +44,9 @@ this may or may not be desireable,
 so you may want to configure it first ;)
 )
 
+version 0.10 created on 27 september 2025 by Skybuck Flying and Gemini (AI).
++ Added support for specifying a remote.
+
 }
 
 
@@ -142,13 +145,13 @@ begin
 	Output.Text := string(FullOutput);
 end;
 
-function RemoteOriginExists: boolean;
+function RemoteExists(const ParaRemoteName: string): boolean;
 var
 	Output: TStringList;
 begin
 	Output := TStringList.Create;
 	try
-		Result := ExecuteCommand('git remote get-url origin > NUL 2>&1', Output) = 0;
+		Result := ExecuteCommand('git remote get-url ' + ParaRemoteName + ' > NUL 2>&1', Output) = 0;
 	finally
 		Output.Free;
 	end;
@@ -170,14 +173,62 @@ begin
 	end;
 end;
 
+function IsWorkingDirectoryClean: boolean;
 var
-	vCurrentBranch: string;
+	Output: TStringList;
+begin
+	Result := False;
+	Output := TStringList.Create;
+	try
+		// This command returns output only if there are changes
+		if ExecuteCommand('git status --porcelain', Output) = 0 then
+		begin
+			Result := Trim(Output.Text) = '';
+		end;
+	finally
+		Output.Free;
+	end;
+end;
+
+var
+	vCurrentBranch, vRemoteName: string;
 	vRebaseStatus: Integer;
 	vOutput: TStringList;
 	vRemoteExists: Boolean;
 begin
 	try
+		if ParamCount > 1 then
+		begin
+			Writeln('Usage: git-the-future [<remote>]');
+			Writeln('Description: Rebases the current feature branch onto the latest master from a remote.');
+			Writeln('');
+			Writeln('Parameters:');
+			Writeln('  [<remote>]      Optional. The name of the remote to use (defaults to ''origin'').');
+			Writeln('');
+			Writeln('Examples:');
+			Writeln('  git-the-future');
+			Writeln('  git-the-future upstream');
+			ExitCode := 1;
+			Exit;
+		end;
+
+		if ParamCount = 1 then
+		begin
+			vRemoteName := ParamStr(1);
+		end
+		else
+		begin
+			vRemoteName := 'origin';
+		end;
+
 		vCurrentBranch := GetCurrentBranch;
+
+		if not IsWorkingDirectoryClean then
+		begin
+			Writeln('Warning: You have uncommitted changes in your working directory.');
+			Writeln('');
+			Writeln('These changes will be carried over to ''master'' and then back to your branch ''' + vCurrentBranch + '''.');
+		end;
 
 		if (vCurrentBranch = '') or (vCurrentBranch = 'HEAD') then
 		begin
@@ -193,11 +244,11 @@ begin
 			Exit;
 		end;
 
-		Writeln('Preparing to rebase branch ''' + vCurrentBranch + ''' onto latest ''master''...');
+		Writeln('Preparing to rebase branch ''' + vCurrentBranch + ''' onto latest ''master'' from remote ''' + vRemoteName + '''...');
 
 		vOutput := TStringList.Create;
 		try
-			vRemoteExists := RemoteOriginExists;
+			vRemoteExists := RemoteExists(vRemoteName);
 
 			Writeln('Updating ''master''...');
 			if ExecuteCommand('git checkout master', vOutput) <> 0 then
@@ -210,9 +261,9 @@ begin
 
 			if vRemoteExists then
 			begin
-				if ExecuteCommand('git pull origin master', vOutput) <> 0 then
+				if ExecuteCommand('git pull ' + vRemoteName + ' master', vOutput) <> 0 then
 				begin
-					Writeln('Warning: Could not pull from origin master. Continuing with local master.');
+					Writeln('Warning: Could not pull from ' + vRemoteName + ' master. Continuing with local master.');
 				end;
 				vOutput.Clear;
 			end;
@@ -239,7 +290,7 @@ begin
 				if vRemoteExists then
 				begin
 					Writeln('To update remote:');
-					Writeln('    git push --force-with-lease origin ' + vCurrentBranch);
+					Writeln('    git push --force-with-lease ' + vRemoteName + ' ' + vCurrentBranch);
 				end;
 			end
 			else if vRebaseStatus = 1 then

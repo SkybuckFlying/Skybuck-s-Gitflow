@@ -44,6 +44,12 @@ this may or may not be desireable,
 so you may want to configure it first ;)
 )
 
+version 0.10 created on 27 september 2025 by Skybuck Flying and Gemini (AI).
+
+improvements for version 0.10:
++ Added support for specifying a remote.
++ Swapped the <remote> and <branchname> parameters to be more consistent with other git commands (e.g., git push origin master).
+
 }
 
 
@@ -119,35 +125,37 @@ begin
 	Output.Text := string(FullOutput);
 end;
 
-function RemoteOriginExists: boolean;
+function RemoteExists(const ParaRemoteName: string): boolean;
 var
 	Output: TStringList;
 begin
 	Output := TStringList.Create;
 	try
-		Result := ExecuteCommand('git remote get-url origin > NUL 2>&1', Output) = 0;
+		Result := ExecuteCommand('git remote get-url ' + ParaRemoteName + ' > NUL 2>&1', Output) = 0;
 	finally
 		Output.Free;
 	end;
 end;
 
-function BranchExists(const ParaBranchName: string; ParaRemoteExists: boolean): boolean;
+function BranchExists(const ParaBranchName: string; const ParaRemoteName: string; ParaRemoteExists: boolean): boolean;
 var
 	vOutput: TStringList;
 begin
 	Result := False;
 	vOutput := TStringList.Create;
 	try
+		// Check for local branch
 		if ExecuteCommand('git show-ref --verify "refs/heads/' + ParaBranchName + '"', vOutput) = 0 then
 		begin
 			Result := True;
 			Exit;
 		end;
 
+		// Check for remote branch
 		if ParaRemoteExists then
 		begin
 			vOutput.Clear;
-			if ExecuteCommand('git show-ref --verify "refs/remotes/origin/' + ParaBranchName + '"', vOutput) = 0 then
+			if ExecuteCommand('git show-ref --verify "refs/remotes/' + ParaRemoteName + '/' + ParaBranchName + '"', vOutput) = 0 then
 			begin
 				Result := True;
 			end;
@@ -157,23 +165,25 @@ begin
 	end;
 end;
 
-function HasTag(const ParaTagName: string; ParaRemoteExists: boolean): boolean;
+function HasTag(const ParaTagName: string; const ParaRemoteName: string; ParaRemoteExists: boolean): boolean;
 var
 	vOutput: TStringList;
 begin
 	Result := False;
 	vOutput := TStringList.Create;
 	try
+		// Check for local tag
 		if ExecuteCommand('git show-ref --verify "refs/tags/' + ParaTagName + '"', vOutput) = 0 then
 		begin
 			Result := True;
 			Exit;
 		end;
 
+		// Check for remote tag
 		if ParaRemoteExists then
 		begin
 			vOutput.Clear;
-			if ExecuteCommand('git ls-remote --tags origin "refs/tags/' + ParaTagName + '"', vOutput) = 0 then
+			if ExecuteCommand('git ls-remote --tags ' + ParaRemoteName + ' "refs/tags/' + ParaTagName + '"', vOutput) = 0 then
 			begin
 				Result := vOutput.Text <> '';
 			end;
@@ -183,12 +193,13 @@ begin
 	end;
 end;
 
-procedure DeleteTagIfExists(const ParaTagName: string; ParaRemoteExists: boolean);
+procedure DeleteTagIfExists(const ParaTagName: string; const ParaRemoteName: string; ParaRemoteExists: boolean);
 var
 	vOutput: TStringList;
 begin
 	vOutput := TStringList.Create;
 	try
+		// Delete local tag if it exists
 		if ExecuteCommand('git show-ref --verify "refs/tags/' + ParaTagName + '"', vOutput) = 0 then
 		begin
 			Writeln('Removing existing local tag: ' + ParaTagName + '...');
@@ -199,18 +210,20 @@ begin
 			end;
 		end;
 
+		// Delete remote tag if it exists
 		if ParaRemoteExists then
 		begin
 			vOutput.Clear;
-			if ExecuteCommand('git ls-remote --tags origin "refs/tags/' + ParaTagName + '"', vOutput) = 0 then
+			// Check if the tag exists on the remote before trying to delete it
+			if ExecuteCommand('git ls-remote --tags ' + ParaRemoteName + ' "refs/tags/' + ParaTagName + '"', vOutput) = 0 then
 			begin
 				if vOutput.Text <> '' then
 				begin
-					Writeln('Removing existing remote tag: ' + ParaTagName + '...');
+					Writeln('Removing existing remote tag: ' + ParaTagName + ' from ' + ParaRemoteName + '...');
 					vOutput.Clear;
-					if ExecuteCommand('git push origin --delete "' + ParaTagName + '"', vOutput) <> 0 then
+					if ExecuteCommand('git push ' + ParaRemoteName + ' --delete "' + ParaTagName + '"', vOutput) <> 0 then
 					begin
-						Writeln('Warning: Failed to delete remote tag ' + ParaTagName + '.');
+						Writeln('Warning: Failed to delete remote tag ' + ParaTagName + ' from ' + ParaRemoteName + '.');
 					end;
 				end;
 			end;
@@ -221,31 +234,79 @@ begin
 end;
 
 var
-	vBranchName: string;
+	vBranchName, vRemoteName: string;
 	vHasTag: boolean;
 	vOutput: TStringList;
 	vRemoteExists: Boolean;
 begin
 	try
-		if ParamCount <> 1 then
+		if (ParamCount < 1) or (ParamCount > 2) then
 		begin
-			Writeln('Usage: git-set-revive <branchname>');
-			Writeln('Example: git-set-revive SkybuckContribution005-BugfixRethink');
+			Writeln('Usage: git-set-revive [<remote>] <branchname>');
+			Writeln('Description: Revives a branch that was marked as merged or rejected.');
+			Writeln('');
+			Writeln('Parameters:');
+			Writeln('  [<remote>]      Optional. The name of the remote to use (defaults to ''origin'').');
+			Writeln('  <branchname>    The name of the branch to revive.');
+			Writeln('');
+			Writeln('Examples:');
+			Writeln('  git-set-revive SkybuckContribution005-BugfixRethink');
+			Writeln('  git-set-revive upstream feature/some-old-feature');
 			ExitCode := 1;
 			Exit;
 		end;
 
-		vBranchName := ParamStr(1);
-		vRemoteExists := RemoteOriginExists;
-
-		if not BranchExists(vBranchName, vRemoteExists) then
+		if ParamCount = 2 then
 		begin
-			Writeln('Error: Branch ''' + vBranchName + ''' not found locally or remotely.');
+			vRemoteName := ParamStr(1);
+			vBranchName := ParamStr(2);
+		end
+		else // ParamCount = 1
+		begin
+			// Check if the user accidentally provided a remote instead of a branch.
+			if RemoteExists(ParamStr(1)) then
+			begin
+				Writeln('Error: Missing <branchname> parameter.');
+				Writeln('It looks like you provided a remote name (' + ParamStr(1) + ') but no branch name.');
+				Writeln('Usage: git-set-revive [<remote>] <branchname>');
+				ExitCode := 1;
+				Exit;
+			end;
+
+			vRemoteName := 'origin';
+			vBranchName := ParamStr(1);
+		end;
+
+		// Check if the specified remote exists.
+		vRemoteExists := RemoteExists(vRemoteName);
+
+		// If a remote is involved, fetch to ensure we have the latest information.
+		if vRemoteExists then
+		begin
+			Writeln('Fetching from remote ''' + vRemoteName + ''' to get latest tag information...');
+			vOutput := TStringList.Create;
+			try
+				if ExecuteCommand('git fetch ' + vRemoteName, vOutput) <> 0 then
+				begin
+					Writeln('Warning: "git fetch ' + vRemoteName + '" failed. Proceeding with local data, but it might be stale.');
+					Writeln(vOutput.Text);
+				end;
+			finally
+				vOutput.Free;
+			end;
+		end;
+
+		if not BranchExists(vBranchName, vRemoteName, vRemoteExists) then
+		begin
+			if vRemoteExists then
+				Writeln('Error: Branch ''' + vBranchName + ''' does not exist locally or on remote ''' + vRemoteName + '''.')
+			else
+				Writeln('Error: Branch ''' + vBranchName + ''' does not exist locally (and no remote was specified/found).');
 			ExitCode := 1;
 			Exit;
 		end;
 
-		vHasTag := HasTag('merged/' + vBranchName, vRemoteExists) or HasTag('rejected/' + vBranchName, vRemoteExists);
+		vHasTag := HasTag('merged/' + vBranchName, vRemoteName, vRemoteExists) or HasTag('rejected/' + vBranchName, vRemoteName, vRemoteExists);
 
 		if not vHasTag then
 		begin
@@ -257,17 +318,17 @@ begin
 
 		Writeln('Attempting to revive branch ''' + vBranchName + '''...');
 
-		DeleteTagIfExists('merged/' + vBranchName, vRemoteExists);
-		DeleteTagIfExists('rejected/' + vBranchName, vRemoteExists);
+		DeleteTagIfExists('merged/' + vBranchName, vRemoteName, vRemoteExists);
+		DeleteTagIfExists('rejected/' + vBranchName, vRemoteName, vRemoteExists);
 
 		Writeln('---');
 		Writeln('Calling git-set-active to apply active tag...');
 		vOutput := TStringList.Create;
 		try
-			if ExecuteCommand('cmd.exe /c "' + ExtractFilePath(ParamStr(0)) + 'git-set-active.exe" ' + vBranchName, vOutput) <> 0 then
+			if ExecuteCommand('cmd.exe /c "' + ExtractFilePath(ParamStr(0)) + 'git-set-active.exe" ' + vRemoteName + ' ' + vBranchName, vOutput) <> 0 then
 			begin
 				Writeln(vOutput.Text);
-				Writeln('Error: git-set-active failed. Try running manually: git-set-active ' + vBranchName);
+				Writeln('Error: git-set-active failed. Try running manually: git-set-active ' + vRemoteName + ' ' + vBranchName);
 				ExitCode := 1;
 				Exit;
 			end;

@@ -48,6 +48,9 @@ version 0.09 created on 31 august 2025 by Skybuck Flying
 + git-back-to bugfix: contribution number fixed by copieing
   correct GetNextContributionNumber code from git-new-contribution.dpr
 
+version 0.10 created on 27 september 2025 by Skybuck Flying and Gemini (AI).
++ Added support for specifying a remote.
+
 }
 
 {$APPTYPE CONSOLE}
@@ -187,13 +190,13 @@ begin
 	end;
 end;
 
-function RemoteOriginExists: boolean;
+function RemoteExists(const ParaRemoteName: string): boolean;
 var
 	Output: TStringList;
 begin
 	Output := TStringList.Create;
 	try
-		Result := ExecuteCommand('git remote get-url origin > NUL 2>&1', Output) = 0;
+		Result := ExecuteCommand('git remote get-url ' + ParaRemoteName + ' > NUL 2>&1', Output) = 0;
 	finally
 		Output.Free;
 	end;
@@ -229,7 +232,24 @@ begin
 	end;
 end;
 
-function GetNextContributionNumber( const ParaUserPrefix : string; ParaRemoteExists: boolean ) : Integer;
+function IsWorkingDirectoryClean: boolean;
+var
+	Output: TStringList;
+begin
+	Result := False;
+	Output := TStringList.Create;
+	try
+		// This command returns output only if there are changes
+		if ExecuteCommand('git status --porcelain', Output) = 0 then
+		begin
+			Result := Trim(Output.Text) = '';
+		end;
+	finally
+		Output.Free;
+	end;
+end;
+
+function GetNextContributionNumber( const ParaUserPrefix : string; const ParaRemoteName: string; ParaRemoteExists: boolean ) : Integer;
 var
 	vOutput : TStringList;
 	vMaxNum : Integer;
@@ -243,9 +263,9 @@ begin
 	try
 		if ParaRemoteExists then
 		begin
-			ExecuteCommand('git fetch origin --prune', vOutput); // Sync with remote
+			ExecuteCommand('git fetch ' + ParaRemoteName + ' --prune', vOutput); // Sync with remote
 			vOutput.Clear;
-			vRefs := 'refs/heads refs/remotes/origin';
+			vRefs := 'refs/heads refs/remotes/' + ParaRemoteName;
 		end
 		else
 		begin
@@ -274,7 +294,7 @@ begin
 	Result := vMaxNum + 1;
 end;
 
-function TagExists(const ParaTagName: string; ParaRemoteExists: boolean): boolean;
+function TagExists(const ParaTagName: string; const ParaRemoteName: string; ParaRemoteExists: boolean): boolean;
 var
 	vOutput: TStringList;
 begin
@@ -290,7 +310,7 @@ begin
 		if ParaRemoteExists then
 		begin
 			vOutput.Clear;
-			if ExecuteCommand('git ls-remote --tags origin "refs/tags/' + ParaTagName + '"', vOutput) = 0 then
+			if ExecuteCommand('git ls-remote --tags ' + ParaRemoteName + ' "refs/tags/' + ParaTagName + '"', vOutput) = 0 then
 			begin
 				Result := vOutput.Text <> '';
 			end;
@@ -300,7 +320,7 @@ begin
 	end;
 end;
 
-function BranchExists(const ParaBranchName: string; ParaRemoteExists: boolean): boolean;
+function BranchExists(const ParaBranchName: string; const ParaRemoteName: string; ParaRemoteExists: boolean): boolean;
 var
 	vOutput: TStringList;
 begin
@@ -316,7 +336,7 @@ begin
 		if ParaRemoteExists then
 		begin
 			vOutput.Clear;
-			if ExecuteCommand('git show-ref --verify "refs/remotes/origin/' + ParaBranchName + '"', vOutput) = 0 then
+			if ExecuteCommand('git show-ref --verify "refs/remotes/' + ParaRemoteName + '/' + ParaBranchName + '"', vOutput) = 0 then
 			begin
 				Result := True;
 			end;
@@ -327,7 +347,7 @@ begin
 end;
 
 var
-	vOldTagName, vDescription, vUserPrefix, vSlug, vNewBranchName, vFormatStr: string;
+	vOldTagName, vDescription, vUserPrefix, vSlug, vNewBranchName, vFormatStr, vRemoteName: string;
 	vNextNum, vBranchVersionDigits: Integer;
 	vOutput: TStringList;
 	vRemoteExists: Boolean;
@@ -335,18 +355,37 @@ begin
 	try
 		vBranchVersionDigits := GetBranchVersionDigits;
 
-		if ParamCount <> 2 then
+		if not IsWorkingDirectoryClean then
 		begin
-			Writeln('Usage: git-back-to <tagname_of_old_commit> "<new_branch_description>"');
+			Writeln('Warning: You have uncommitted changes in your working directory.');
+			Writeln('');
+			Writeln('These changes will be carried over to the new branch.');
+		end;
+
+		if (ParamCount < 2) or (ParamCount > 3) then
+		begin
+			Writeln('Usage: git-back-to [<remote>] <tagname_of_old_commit> "<new_branch_description>"');
 			Writeln('Example: git-back-to merged/AI0001Contribution007-OldAPIDesign "Re-evaluate V1 API for performance"');
+			Writeln('Example: git-back-to upstream merged/AI0001Contribution007-OldAPIDesign "Re-evaluate V1 API for performance"');
 			ExitCode := 1;
 			Exit;
 		end;
 
-		vOldTagName := ParamStr(1);
-		vDescription := ParamStr(2);
+		// Parameter parsing
+		if ParamCount = 3 then
+		begin
+			vRemoteName := ParamStr(1);
+			vOldTagName := ParamStr(2);
+			vDescription := ParamStr(3);
+		end
+		else // ParamCount = 2
+		begin
+			vRemoteName := 'origin';
+			vOldTagName := ParamStr(1);
+			vDescription := ParamStr(2);
+		end;
 
-		vRemoteExists := RemoteOriginExists;
+		vRemoteExists := RemoteExists(vRemoteName);
 
 		vUserPrefix := GetGitConfigValue('user.contributionPrefix');
 		if vUserPrefix = '' then
@@ -374,18 +413,18 @@ begin
 			Exit;
 		end;
 
-		if not TagExists(vOldTagName, vRemoteExists) then
+		if not TagExists(vOldTagName, vRemoteName, vRemoteExists) then
 		begin
-			Writeln('Error: Tag ''' + vOldTagName + ''' does not exist locally or remotely.');
+			Writeln('Error: Tag ''' + vOldTagName + ''' does not exist locally or on remote ''' + vRemoteName + '''.');
 			ExitCode := 1;
 			Exit;
 		end;
 
-		vNextNum := GetNextContributionNumber(vUserPrefix, vRemoteExists);
+		vNextNum := GetNextContributionNumber(vUserPrefix, vRemoteName, vRemoteExists);
 		vFormatStr := Format('%%sContribution%%0.%dd-%%s', [vBranchVersionDigits]);
 		vNewBranchName := Format(vFormatStr, [vUserPrefix, vNextNum, vSlug]);
 
-		if BranchExists(vNewBranchName, vRemoteExists) then
+		if BranchExists(vNewBranchName, vRemoteName, vRemoteExists) then
 		begin
 			Writeln('Error: Branch ''' + vNewBranchName + ''' already exists.');
 			ExitCode := 1;
@@ -405,10 +444,10 @@ begin
 
 			if vRemoteExists then
 			begin
-				Writeln('Pushing ''' + vNewBranchName + ''' to remote...');
-				if ExecuteCommand('git push -u origin "' + vNewBranchName + '"', vOutput) <> 0 then
+				Writeln('Pushing ''' + vNewBranchName + ''' to remote ''' + vRemoteName + '''...');
+				if ExecuteCommand('git push -u ' + vRemoteName + ' "' + vNewBranchName + '"', vOutput) <> 0 then
 				begin
-					Writeln('Error: Failed to push branch to origin.');
+					Writeln('Error: Failed to push branch to ' + vRemoteName + '.');
 					ExitCode := 1;
 					Exit;
 				end;
@@ -417,9 +456,9 @@ begin
 
 			Writeln('---');
 			Writeln('Calling git-set-active to mark as active...');
-			if ExecuteCommand('cmd.exe /c "' + ExtractFilePath(ParamStr(0)) + 'git-set-active.exe" ' + vNewBranchName, vOutput) <> 0 then
+			if ExecuteCommand('cmd.exe /c "' + ExtractFilePath(ParamStr(0)) + 'git-set-active.exe" ' + vRemoteName + ' ' + vNewBranchName, vOutput) <> 0 then
 			begin
-				Writeln('Warning: Could not mark branch active. Run manually: git-set-active ' + vNewBranchName);
+				Writeln('Warning: Could not mark branch active. Run manually: git-set-active ' + vRemoteName + ' ' + vNewBranchName);
 			end;
 			Writeln(vOutput.Text);
 		finally

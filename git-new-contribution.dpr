@@ -42,6 +42,12 @@ Even after the number of digits has been changed the software
 will do it's best to increment the version number,
 this may or may not be desireable,
 so you may want to configure it first ;)
+
+version 0.10 created on 27 september 2025 by Skybuck Flying and Gemini (AI).
+
+improvements for version 0.10:
++ Added support for specifying a remote.
+
 )
 
 }
@@ -177,13 +183,13 @@ begin
 	end;
 end;
 
-function RemoteOriginExists: boolean;
+function RemoteExists(const ParaRemoteName: string): boolean;
 var
 	Output: TStringList;
 begin
 	Output := TStringList.Create;
 	try
-		Result := ExecuteCommand('git remote get-url origin > NUL 2>&1', Output) = 0;
+		Result := ExecuteCommand('git remote get-url ' + ParaRemoteName + ' > NUL 2>&1', Output) = 0;
 	finally
 		Output.Free;
 	end;
@@ -219,7 +225,7 @@ begin
 	end;
 end;
 
-function GetNextContributionNumber( const ParaUserPrefix : string; ParaRemoteExists: boolean ) : Integer;
+function GetNextContributionNumber( const ParaUserPrefix : string; const ParaRemoteName: string; ParaRemoteExists: boolean ) : Integer;
 var
 	vOutput : TStringList;
 	vMaxNum : Integer;
@@ -233,11 +239,10 @@ begin
 	try
 		if ParaRemoteExists then
 		begin
-			ExecuteCommand('git fetch origin --prune', vOutput); // Sync with remote
+			ExecuteCommand('git fetch ' + ParaRemoteName + ' --prune', vOutput); // Sync with remote
 			vOutput.Clear;
-			vRefs := 'refs/heads refs/remotes/origin';
-		end
-		else
+			vRefs := 'refs/heads refs/remotes/' + ParaRemoteName;
+		end else
 		begin
 			vRefs := 'refs/heads';
 		end;
@@ -264,30 +269,77 @@ begin
 	Result := vMaxNum + 1;
 end;
 
+function IsWorkingDirectoryClean: boolean;
 var
-	vUserPrefix, vDescription, vSlug, vNewBranchName, vFormatStr : string;
-	vNextNum, vBranchVersionDigits : Integer;
+	Output: TStringList;
+begin
+	Result := False;
+	Output := TStringList.Create;
+	try
+		// This command returns output only if there are changes
+		if ExecuteCommand('git status --porcelain', Output) = 0 then
+		begin
+			Result := Trim(Output.Text) = '';
+		end;
+	finally
+		Output.Free;
+	end;
+end;
+
+var
+	vDescription, vUserPrefix, vSlug, vNewBranchName, vFormatStr, vRemoteName: string;
+	vNextNum, vBranchVersionDigits: Integer;
 	vOutput : TStringList;
 	vRemoteExists: Boolean;
 begin
 	try
 		vBranchVersionDigits := GetBranchVersionDigits;
 
-		if ParamCount = 1 then
+		if not IsWorkingDirectoryClean then
 		begin
-			vDescription := ParamStr(1);
-			vUserPrefix := '';
-		end
-		else if ParamCount >= 2 then
+			Writeln('Warning: You have uncommitted changes in your working directory.');
+			Writeln('');
+			Writeln('These changes will be carried over to the new branch.');
+		end;
+
+		// Default remote
+		vRemoteName := 'origin';
+
+		if (ParamCount < 1) or (ParamCount > 3) then
 		begin
-			vUserPrefix := ParamStr(1);
-			vDescription := ParamStr(2);
-		end
-		else
-		begin
-			Writeln('Usage: git-new-contribution [<UserPrefix>] "<Description/Goal...>"');
+			Writeln('Usage: git-new-contribution [<remote>] [<UserPrefix>] "<Description/Goal...>"');
+			Writeln('Error: Incorrect number of parameters.');
 			ExitCode := 1;
 			Exit;
+		end;
+
+		// Parse parameters from right to left
+		vDescription := ParamStr(ParamCount);
+
+		if ParamCount = 3 then
+		begin
+			vRemoteName := ParamStr(1);
+			vUserPrefix := ParamStr(2);
+		end
+		else if ParamCount = 2 then
+		begin
+			// Check if the first parameter is a remote or a user prefix.
+			// This is a heuristic. It assumes user prefixes don't conflict with remote names.
+			if RemoteExists(ParamStr(1)) then
+			begin
+				vRemoteName := ParamStr(1);
+				vUserPrefix := ''; // Will be fetched from config later
+			end
+			else
+			begin
+				vUserPrefix := ParamStr(1);
+				// vRemoteName remains 'origin'
+			end;
+		end
+		else // ParamCount = 1
+		begin
+			// vRemoteName remains 'origin'
+			vUserPrefix := ''; // Will be fetched from config later
 		end;
 
 		if vUserPrefix = '' then
@@ -319,7 +371,7 @@ begin
 
 		vOutput := TStringList.Create;
 		try
-			vRemoteExists := RemoteOriginExists;
+			vRemoteExists := RemoteExists(vRemoteName);
 
 			Writeln('Switching to master branch...');
 			if ExecuteCommand('git checkout master', vOutput) <> 0 then
@@ -333,8 +385,8 @@ begin
 
 			if vRemoteExists then
 			begin
-				Writeln('Fetching latest master...');
-				if ExecuteCommand('git pull origin master', vOutput) <> 0 then
+				Writeln('Fetching latest master from ' + vRemoteName + '...');
+				if ExecuteCommand('git pull ' + vRemoteName + ' master', vOutput) <> 0 then
 				begin
 					Writeln('Warning: Failed to pull latest master. Proceeding with local master.');
 					Writeln(vOutput.Text);
@@ -342,7 +394,7 @@ begin
 				vOutput.Clear;
 			end;
 
-			vNextNum := GetNextContributionNumber(vUserPrefix, vRemoteExists);
+			vNextNum := GetNextContributionNumber(vUserPrefix, vRemoteName, vRemoteExists);
 			vFormatStr := Format('%%sContribution%%0.%dd-%%s', [vBranchVersionDigits]);
 			vNewBranchName := Format(vFormatStr, [vUserPrefix, vNextNum, vSlug]);
 
@@ -366,8 +418,8 @@ begin
 
 			if vRemoteExists then
 			begin
-				Writeln('Pushing new branch to origin...');
-				if ExecuteCommand('git push -u origin ' + vNewBranchName, vOutput) <> 0 then
+				Writeln('Pushing new branch to ' + vRemoteName + '...');
+				if ExecuteCommand('git push -u ' + vRemoteName + ' ' + vNewBranchName, vOutput) <> 0 then
 				begin
 					Writeln('Error: Failed to push new branch.');
 					Writeln(vOutput.Text);
@@ -377,7 +429,7 @@ begin
 				vOutput.Clear;
 			end;
 
-			if ExecuteCommand('cmd.exe /c "' + ExtractFilePath(ParamStr(0)) + 'git-set-active.exe" ' + vNewBranchName, vOutput) <> 0 then
+			if ExecuteCommand('cmd.exe /c "' + ExtractFilePath(ParamStr(0)) + 'git-set-active.exe" ' + vRemoteName + ' ' + vNewBranchName, vOutput) <> 0 then
 			begin
 				Writeln('Warning: Failed to mark branch active.');
 				Writeln(vOutput.Text);

@@ -1,157 +1,173 @@
 ---
 
-## The Skybuck Gitflow (v4): Permanent History & Controlled Evolution
+# The Skybuck Gitflow (v5): Permanent History & Controlled Evolution
 
-This git workflow is designed for projects that prioritize an **uninterrupted, permanently traceable history** of all development efforts, where **no active development branch is ever truly deleted**. It combines a robust branching strategy with a custom set of Git commands (implemented as aliases or scripts) to manage branch lifecycle status through tags.
+This git workflow is designed for projects that prioritize an uninterrupted, permanently traceable history of all development
+efforts. It combines a robust branching strategy with a custom set of tools to manage the branch lifecycle through tags,
+ensuring no active development branch is ever deleted from the remote.
 
-### 1. Core Principles
+## 1. Core Principles
 
-* **History is Beautiful & Permanent:** Once a commit or branch is pushed, it remains in the repository forever. There is no `git push --delete` on core contribution branches.
-* **No Accidental Data Loss:** The risk of human error (typos leading to deletion of valuable work) is virtually eliminated. Critical operations are abstracted into safer commands.
-* **Personal Continuity:** Developers maintain their own sequentially numbered "contribution" branches, providing a clear personal history of their work, regardless of `master`'s evolution.
-* **Explicit Branch Status:** Tags are used to clearly denote the lifecycle stage of each contribution branch (active, merged, rejected).
-* **Controlled Integration:** `master` remains the authoritative source, and new work always ideally branches from the latest `master` for smoother integration.
-* **Time-Travel & Exploration:** The workflow allows for easy branching from any historical point to revisit or revive past ideas.
+*   **History is Permanent:** Once a branch is pushed, it remains in the repository forever. No `git push --delete` on
+    contribution branches.
+*   **No Accidental Data Loss:** The risk of human error leading to the deletion of valuable work is minimized.
+*   **Explicit Branch Status:** Tags clearly denote the lifecycle stage of each contribution branch (`active`, `merged`, `rejected`).
+*   **Controlled Integration:** `master` remains the authoritative source, and new work always branches from the latest `master`.
+*   **Time-Travel & Exploration:** The workflow allows for easy branching from any historical point to revisit or revive past ideas.
 
-### 2. Branching Strategy
+## 2. Branching Strategy
 
-* **`master` Branch:**
-    * The single, authoritative main branch representing the stable, production-ready (or near-production-ready) state of the project.
-    * All new development branches should ideally originate from the latest `master`.
-    * Only `merged` contribution branches are integrated into `master`.
-* **`UserPrefixContributionNNN-Description` Branches:**
-    * These are the primary development branches for individual contributors.
-    * Each new significant piece of work by a user gets a new, sequentially numbered branch (e.g., `SkybuckContribution001-ImplementLogin`, `AI0001Contribution002-RefactorDatabase`).
-    * The `NNN` (e.g., `001`, `002`) provides a clear personal sequence of contributions for the developer.
-    * These branches are never deleted from the remote.
+*   **`master` Branch:**
+    *   The single, authoritative main branch representing the stable state of the project.
+    *   All new development branches originate from the latest `master`.
+    *   Only `merged` contribution branches are integrated into `master`.
 
-### 3. Role of Tags for Branch Lifecycle Management
+*   **`UserPrefixContributionNNN-Description` Branches:**
+    *   The primary development branches for individual contributors (e.g., `SkybuckContribution001-ImplementLogin`).
+    *   Each new piece of work gets a new, sequentially numbered branch.
+    *   These branches are never deleted from the remote.
 
-Instead of deleting branches, tags are extensively used to denote the *status* of a `UserPrefixContribution` branch.
+## 3. Branch Lifecycle Management with Tags
 
-* **`active/<branchname>`:** Indicates a branch is currently under development, active review, or active re-evaluation.
-* **`merged/<branchname>`:** Indicates a branch has been successfully integrated (merged) into the `master` branch. The branch itself persists, but this tag marks its completion and successful integration.
-* **`rejected/<branchname>`:** Indicates a branch was reviewed but will not be merged into `master` (e.g., due to design decision, incompleteness, or being superseded). The branch itself persists, but this tag marks its final non-integrated status.
+Instead of deleting branches, tags are used to denote the status of a contribution branch.
 
-### 4. Custom Git Commands (Implemented as Aliases/Scripts)
+*   **`active/<branchname>`:** The branch is currently under development or review.
+*   **`merged/<branchname>`:** The branch has been successfully integrated into the `master` branch.
+*   **`rejected/<branchname>`:** The branch was reviewed but will not be merged into `master`.
 
-These commands encapsulate the workflow logic, providing a high-level, safe, and intuitive interface for developers.
+## 4. Custom Git Commands
 
----
-
-#### 4.1. `git-new-contribution <UserPrefix> <Description/Goal>`
-
-* **Purpose:** To initiate a brand new development effort from the latest `master`. This is the primary command for starting most new features or fixes.
-* **Action:**
-    1.  Fetches and checks out the latest `master`.
-    2.  Determines the next sequential `ContributionNumber` (e.g., `001`, `002`) for the given `<UserPrefix>` by inspecting existing branches or tags.
-    3.  Constructs the full `new_branch_name` (e.g., `SkybuckContribution003-ImplementFeatureX`).
-    4.  Creates and pushes this `new_branch_name` to the remote.
-    5.  Automatically calls `git-set-active <new_branch_name>` to mark it as active.
-* **Example Usage:** `git-new-contribution Skybuck "User profile management"`
+These commands encapsulate the workflow logic, providing a safe and intuitive interface.
 
 ---
 
-#### 4.2. `git-set-active <branchname>`
+### 4.1. `git-new-contribution [<remote>] [<UserPrefix>] "<Description/Goal>"`
 
-* **Purpose:** To explicitly mark an existing contribution branch as currently active or in progress.
-* **Action:**
-    1.  Validates that `<branchname>` exists.
-    2.  Creates a tag `active/<branchname>` pointing to the current HEAD of `<branchname>`.
-    3.  Pushes this tag to the remote.
-* **Example Usage:** `git-set-active SkybuckContribution003-ImplementFeatureX`
-
----
-
-#### 4.3. `git-set-merged <branchname>`
-
-* **Purpose:** To mark a contribution branch as successfully merged into `master`.
-* **Action:**
-    1.  Validates that `<branchname>` exists.
-    2.  **Safely deletes** the remote tag `active/<branchname>` (if it exists).
-    3.  Creates a tag `merged/<branchname>` pointing to the current HEAD of `<branchname>`.
-    4.  Pushes this new `merged` tag to the remote.
-* **Example Usage:** `git-set-merged SkybuckContribution003-ImplementFeatureX`
+*   **Purpose:** To start a new development effort from the latest `master`.
+*   **Action:**
+    1.  Checks out the `master` branch.
+    2.  Runs `git pull <remote> master` to update the local `master` with the latest changes from the remote.
+    3.  Runs `git fetch --prune <remote>` to get an up-to-date list of all branches to determine the next sequential
+        `ContributionNumber`.
+    4.  Creates and pushes a new branch (e.g., `SkybuckContribution003-ImplementFeatureX`).
+    5.  Automatically calls `git-set-active` to mark the new branch as active.
+*   **Example Usage:**
+    *   `git-new-contribution "User profile management"`
+    *   `git-new-contribution upstream Skybuck "User profile management"`
 
 ---
 
-#### 4.4. `git-set-rejected <branchname>`
+### 4.2. `git-set-active [<remote>] <branchname>`
 
-* **Purpose:** To mark a contribution branch as not being integrated into `master`.
-* **Action:**
-    1.  Validates that `<branchname>` exists.
-    2.  **Safely deletes** the remote tag `active/<branchname>` (if it exists).
-    3.  Creates a tag `rejected/<branchname>` pointing to the current HEAD of `<branchname>`.
-    4.  Pushes this new `rejected` tag to the remote.
-* **Example Usage:** `git-set-rejected AI0001Contribution002-ExperimentalAlgorithm`
-
----
-
-#### 4.5. `git-set-revive <branchname>`
-
-* **Purpose:** To "re-activate" an *existing* contribution branch that was previously marked as `merged` or `rejected`. This is for continuing work on the *same branch*, in its original historical context, by simply changing its status tags.
-* **Action:**
-    1.  Validates that `<branchname>` exists and currently has a `merged/<branchname>` or `rejected/<branchname>` tag.
-    2.  **Safely deletes** the remote `merged/<branchname>` or `rejected/<branchname>` tag.
-    3.  Calls `git-set-active <branchname>` to re-apply the `active/` tag.
-* **Use Case:** A feature was merged, but then the merge had to be reverted on `master`, and development needs to continue on the original feature branch. Or, a rejected idea is reconsidered for direct continuation.
-* **Important Note:** This does NOT rebase the branch onto `master`. The branch will remain based on its original ancestor, potentially creating significant divergence from the current `master`. Integration of subsequent work would be handled manually.
-* **Example Usage:** `git-set-revive SkybuckContribution005-BugfixRethink`
+*   **Purpose:** To explicitly mark a branch as active. Works on local or remote-only branches.
+*   **Action:**
+    1.  Runs `git fetch <remote>` to ensure the local repository has the latest branch and tag information.
+    2.  Validates that `<branchname>` exists locally or on the specified `<remote>`.
+    3.  Creates and pushes a tag `active/<branchname>` pointing to the HEAD of the branch.
+    4.  Removes any `merged/` or `rejected/` tags for that branch.
+*   **Example Usage:**
+    *   `git-set-active SkybuckContribution003-ImplementFeatureX`
+    *   `git-set-active upstream feature/login-flow`
 
 ---
 
+### 4.3. `git-set-merged [<remote>] <branchname>`
 
-### 5. **The "Back to the Future" Combo: `git-back-to` and `git-the-future` (AI suggestion)**
-
-This is a two-command sequence designed for bringing historical code (from an old tag) forward to align with, or be evaluated against, the current state of the `master` branch. It separates the act of creating a branch from old code, from the potentially interactive process of modernizing it.
-
-#### 5.1. **Stage 1: `git-back-to <tagname_of_old_commit> <new_branch_description>`**
-
-* **Purpose:** This is your initial "time-travel" command. Its job is to create a **brand new, clean development branch** that starts *exactly* at the historical commit pointed to by your chosen tag. It isolates this old code, giving you a fresh workspace.
-* **Action:**
-  1.  **Validates Input:** Ensures the provided `<tagname_of_old_commit>` exists and you've given a `<new_branch_description>`.
-  2.  **Generates New Branch Name:** Following your `UserPrefixContributionNNN` convention, it determines the next available sequence number for your user and creates a name like `UserPrefixContribution<NextNumber>-<description>`.
-  3.  **Creates Local Branch:** It checks out the specific commit from the past and creates your `new_branch_name` at that exact point.
-  4.  **Pushes to Remote:** Your newly created historical branch is immediately pushed to the remote for backup and visibility.
-  5.  **Sets Active Status:** It automatically calls `git-set-active <new_branch_name>`, immediately marking this new branch as `active/` in your repository's status tracking system.
-* **Use Case (Initial Step):** You want to pick up an idea from `merged/AI0001Contribution007-OldAPIDesign` and start a *new, separate* development line (`AI0001Contribution008-Re-evaluateV1APIForPerformance`) based on that exact historical code.
-  ```bash
-  git-back-to merged/AI0001Contribution007-OldAPIDesign "Re-evaluate V1 API for performance"
-  # This creates branch AI0001Contribution008-Re-evaluateV1APIForPerformance,
-  # and sets it active. You are now working on code from that old point in time.
-  ```
-* **Important Note (Initial State):** The new branch created by `git-back-to` is *not* automatically updated with the current `master` branch's changes. It's truly a snapshot of the past.
-
-#### 5.2. **Stage 2: `git-the-future` **
-
-* **Purpose:** This command is the "modernization" step. Once you're on a branch (often one created by `git-back-to`) that you want to bring up to date with the latest `master`, `git-the-future` initiates the rebase process.
-* **Action:**
-  1.  **Context Check:** Validates that you are currently on a branch and not in a detached HEAD state.
-  2.  **Master Update:** Ensures your local `master` branch is up-to-date with the remote `master` (and may prompt you to pull if not).
-  3.  **Initiates Rebase:** Executes `git rebase master`. This attempts to reapply each of your current branch's commits (which started from an old point) sequentially on top of the latest `master`.
-  4.  **Crucial: User Intervention for Conflicts:** **This is where human input is vital.** If Git encounters any conflicts, `git-the-future` will pause. It will then provide you with clear instructions on how to manually resolve these conflicts (e.g., `git add .` and `git rebase --continue`) or how to abort the rebase (`git rebase --abort`). The script cannot resolve conflicts for you; human decision is required.
-  5.  **Completion Guidance:** Once the rebase successfully completes (or is aborted by you), the command provides guidance on how to push your now-modernized branch to the remote (`git push --force-with-lease` is often required after a rebase).
-* **Use Case (Subsequent Step):** After running `git-back-to` and making some initial experiments on `AI0001Contribution008-Re-evaluateV1APIForPerformance`, you decide you want to bring these changes forward and integrate them into the current project.
-  ```bash
-  # (Assuming you are on branch AI0001Contribution008-Re-evaluateV1APIForPerformance)
-  git-the-future
-  # Git will now walk you through any conflicts as it replays your commits on top of master.
-  # Once done, you'd push your changes and propose a merge request to master.
-  ```
+*   **Purpose:** To mark a branch as successfully merged into `master`.
+*   **Action:**
+    1.  Runs `git fetch <remote>` to ensure the local repository has the latest branch and tag information.
+    2.  Validates that `<branchname>` exists.
+    3.  Removes the `active/` or `rejected/` tag.
+    4.  Creates and pushes a `merged/<branchname>` tag pointing to the HEAD of the branch.
+*   **Example Usage:**
+    *   `git-set-merged SkybuckContribution003-ImplementFeatureX`
+    *   `git-set-merged upstream feature/login-flow`
 
 ---
 
-### 6. Typical Workflow Flow (Example: New Feature Development)
+### 4.4. `git-set-rejected [<remote>] <branchname>`
 
-1.  **Start New Work:** `git-new-contribution Skybuck "Implement dark mode"`
-    * Creates `SkybuckContribution001-ImplementDarkMode` and sets it `active/`.
-2.  **Develop:** Work on `SkybuckContribution001-ImplementDarkMode`, making commits. Push regularly.
-3.  **Keep Updated (Optional/Periodic):** If `master` has changed significantly, `git checkout SkybuckContribution001-ImplementDarkMode` then `git-the-future` to rebase onto `master`. Resolve any conflicts.
-4.  **Ready for Review:** Create a Pull Request from `SkybuckContribution001-ImplementDarkMode` to `master`.
-5.  **After Review (Accepted):** Once merged into `master`, the maintainer or CI/CD runs: `git-set-merged SkybuckContribution001-ImplementDarkMode`.
-    * Removes `active/` tag, adds `merged/` tag. `SkybuckContribution001-ImplementDarkMode` branch remains forever.
-6.  **After Review (Rejected):** If rejected: `git-set-rejected SkybuckContribution001-ImplementDarkMode`.
-    * Removes `active/` tag, adds `rejected/` tag. `SkybuckContribution001-ImplementDarkMode` branch remains forever.
+*   **Purpose:** To mark a branch as not being integrated into `master`.
+*   **Action:**
+    1.  Runs `git fetch <remote>` to ensure the local repository has the latest branch and tag information.
+    2.  Validates that `<branchname>` exists.
+    3.  Removes the `active/` or `merged/` tag.
+    4.  Creates and pushes a `rejected/<branchname>` tag pointing to the HEAD of the branch.
+*   **Example Usage:**
+    *   `git-set-rejected AI0001Contribution002-ExperimentalAlgorithm`
+    *   `git-set-rejected upstream feature/login-flow`
+
+---
+
+### 4.5. `git-set-revive [<remote>] <branchname>`
+
+*   **Purpose:** To "re-activate" a branch that was previously marked as `merged` or `rejected`.
+*   **Action:**
+    1.  Runs `git fetch <remote>` to ensure the local repository has the latest tag information.
+    2.  Validates that a `merged/` or `rejected/` tag exists for the branch.
+    3.  Removes the existing `merged/` or `rejected/` tag.
+    4.  Calls `git-set-active` to apply the `active/` tag.
+*   **Note:** This does NOT rebase the branch onto `master`.
+*   **Example Usage:**
+    *   `git-set-revive SkybuckContribution005-BugfixRethink`
+    *   `git-set-revive upstream feature/some-old-feature`
+
+---
+
+### **The "Back to the Future" Combo: `git-back-to` and `git-the-future` (AI suggestion)**
+
+This two-command sequence brings historical code from an old tag forward to be evaluated against the current `master`.
+It separates creating a branch from old code from the potentially interactive process of modernizing it.
+
+### 4.6. `git-back-to [<remote>] <tagname_of_old_commit> "<new_branch_description>"`
+
+*   **Purpose:** Creates a new branch starting from a historical commit pointed to by a tag.
+*   **Action:**
+    1.  Runs `git fetch --prune <remote>` to get an up-to-date list of all branches to determine the next sequential
+        `ContributionNumber`.
+    2.  Creates a new contribution branch name.
+    3.  Checks out the specified commit and creates the new branch at that point.
+    4.  Pushes the new branch to the remote.
+    5.  Calls `git-set-active` on the new branch.
+*   **Example Usage:**
+    *   `git-back-to merged/AI0001Contribution007-OldAPIDesign "Re-evaluate V1 API"`
+    *   `git-back-to upstream merged/AI0001Contribution007-OldAPIDesign "Re-evaluate V1 API"`
+
+---
+
+### 4.7. `git-the-future [<remote>]`
+
+*   **Purpose:** Rebases the current feature branch onto the latest `master` from a remote.
+*   **Action:**
+    1.  Checks out `master` and runs `git pull <remote> master` to update it.
+    2.  Checks out the original branch.
+    3.  Executes `git rebase master` and guides the user through any conflicts.
+*   **Example Usage:**
+    *   `git-the-future`
+    *   `git-the-future upstream`
+
+## 5. Typical Workflow Example
+
+1.  **Start New Work:**
+    *   `git-new-contribution "Implement dark mode"`
+    *   This creates `UserPrefixContribution001-ImplementDarkMode` and sets it `active/`.
+
+2.  **Develop:**
+    *   Work on the branch, making commits. Push regularly.
+
+3.  **Keep Updated (Optional):**
+    *   If `master` has changed, run `git-the-future` to rebase. Resolve any conflicts and push with `--force-with-lease`.
+
+4.  **Ready for Review:**
+    *   Notify the project coordinator that your branch is ready for review.
+
+5.  **After Review (Accepted):**
+    *   The coordinator merges the branch into `master` and runs:
+    *   `git-set-merged UserPrefixContribution001-ImplementDarkMode`
+
+6.  **After Review (Rejected):**
+    *   The coordinator runs:
+    *   `git-set-rejected UserPrefixContribution001-ImplementDarkMode`
 
 ### 7. Addressing Key Concerns with this Workflow
 
@@ -162,8 +178,9 @@ This is a two-command sequence designed for bringing historical code (from an ol
 
 This workflow provides a robust, transparent, and developer-friendly way to manage complex projects while adhering to strong principles of historical integrity.
 
-
 The lost text
+
+(Old text from Skybuck's GitFlow V4):
 Additional explanation of what problems it solves:
 
 -----

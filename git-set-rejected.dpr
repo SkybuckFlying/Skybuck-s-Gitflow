@@ -44,6 +44,15 @@ this may or may not be desireable,
 so you may want to configure it first ;)
 )
 
+version 0.10 created on 27 september 2025 by Skybuck Flying and Gemini (AI).
+
+improvements for version 0.10:
++ Allow rejecting of remote branches by using two parameters [<remote>] <branchname>
++ Swapped the <remote> and <branchname> parameters to be more consistent with other git commands (e.g., git push origin master).
++ Added a check to prevent accidentally treating a remote name as a branch name if the branch name is omitted.
++ The tool now more robustly handles rejecting remote branches directly.
+
+
 }
 
 
@@ -119,35 +128,37 @@ begin
 	Output.Text := string(FullOutput);
 end;
 
-function RemoteOriginExists: boolean;
+function RemoteExists(const ParaRemoteName: string): boolean;
 var
 	Output: TStringList;
 begin
 	Output := TStringList.Create;
 	try
-		Result := ExecuteCommand('git remote get-url origin > NUL 2>&1', Output) = 0;
+		Result := ExecuteCommand('git remote get-url ' + ParaRemoteName + ' > NUL 2>&1', Output) = 0;
 	finally
 		Output.Free;
 	end;
 end;
 
-function BranchExists(const ParaBranchName: string; ParaRemoteExists: boolean): boolean;
+function BranchExists(const ParaBranchName: string; const ParaRemoteName: string; ParaRemoteExists: boolean): boolean;
 var
 	vOutput: TStringList;
 begin
 	Result := False;
 	vOutput := TStringList.Create;
 	try
+		// Check for local branch
 		if ExecuteCommand('git show-ref --verify "refs/heads/' + ParaBranchName + '"', vOutput) = 0 then
 		begin
 			Result := True;
 			Exit;
 		end;
 
+		// Check for remote branch
 		if ParaRemoteExists then
 		begin
 			vOutput.Clear;
-			if ExecuteCommand('git show-ref --verify "refs/remotes/origin/' + ParaBranchName + '"', vOutput) = 0 then
+			if ExecuteCommand('git show-ref --verify "refs/remotes/' + ParaRemoteName + '/' + ParaBranchName + '"', vOutput) = 0 then
 			begin
 				Result := True;
 			end;
@@ -157,16 +168,17 @@ begin
 	end;
 end;
 
-function GetBranchHash(const ParaBranchName: string; ParaRemoteExists: boolean): string;
+function GetBranchHash(const ParaBranchName: string; const ParaRemoteName: string; ParaRemoteExists: boolean): string;
 var
 	vOutput: TStringList;
 begin
 	Result := '';
 	vOutput := TStringList.Create;
 	try
+		// First, try to get the hash from the remote branch as it's the most likely source of truth for a coordinator
 		if ParaRemoteExists then
 		begin
-			if ExecuteCommand('git rev-parse "refs/remotes/origin/' + ParaBranchName + '^{commit}"', vOutput) = 0 then
+			if ExecuteCommand('git rev-parse "refs/remotes/' + ParaRemoteName + '/' + ParaBranchName + '^{commit}"', vOutput) = 0 then
 			begin
 				Result := Trim(vOutput.Text);
 				if Result <> '' then
@@ -176,6 +188,7 @@ begin
 			end;
 		end;
 
+		// If remote branch not found or hash not retrieved, try the local branch
 		vOutput.Clear;
 		if ExecuteCommand('git rev-parse "refs/heads/' + ParaBranchName + '^{commit}"', vOutput) = 0 then
 		begin
@@ -186,12 +199,13 @@ begin
 	end;
 end;
 
-procedure DeleteTagIfExists(const ParaTagName: string; ParaRemoteExists: boolean);
+procedure DeleteTagIfExists(const ParaTagName: string; const ParaRemoteName: string; ParaRemoteExists: boolean);
 var
 	vOutput: TStringList;
 begin
 	vOutput := TStringList.Create;
 	try
+		// Delete local tag if it exists
 		if ExecuteCommand('git show-ref --verify "refs/tags/' + ParaTagName + '"', vOutput) = 0 then
 		begin
 			Writeln('Removing existing local tag: ' + ParaTagName + '...');
@@ -202,18 +216,20 @@ begin
 			end;
 		end;
 
+		// Delete remote tag if it exists
 		if ParaRemoteExists then
 		begin
 			vOutput.Clear;
-			if ExecuteCommand('git ls-remote --tags origin "refs/tags/' + ParaTagName + '"', vOutput) = 0 then
+			// Check if the tag exists on the remote before trying to delete it
+			if ExecuteCommand('git ls-remote --tags ' + ParaRemoteName + ' "refs/tags/' + ParaTagName + '"', vOutput) = 0 then
 			begin
 				if vOutput.Text <> '' then
 				begin
-					Writeln('Removing existing remote tag: ' + ParaTagName + '...');
+					Writeln('Removing existing remote tag: ' + ParaTagName + ' from ' + ParaRemoteName + '...');
 					vOutput.Clear;
-					if ExecuteCommand('git push origin --delete "' + ParaTagName + '"', vOutput) <> 0 then
+					if ExecuteCommand('git push ' + ParaRemoteName + ' --delete "' + ParaTagName + '"', vOutput) <> 0 then
 					begin
-						Writeln('Warning: Failed to delete remote tag ' + ParaTagName + '.');
+						Writeln('Warning: Failed to delete remote tag ' + ParaTagName + ' from ' + ParaRemoteName + '.');
 					end;
 				end;
 			end;
@@ -224,31 +240,81 @@ begin
 end;
 
 var
-	vBranchName, vRejectedTag, vBranchHash: string;
+	vBranchName, vRemoteName, vRejectedTag, vBranchHash: string;
 	vOutput: TStringList;
 	vRemoteExists: Boolean;
 begin
 	try
-		if ParamCount <> 1 then
+		if (ParamCount < 1) or (ParamCount > 2) then
 		begin
-			Writeln('Usage: git-set-rejected <branchname>');
-			Writeln('Example: git-set-rejected AI0001Contribution002-ExperimentalAlgorithm');
+			Writeln('Usage: git-set-rejected [<remote>] <branchname>');
+			Writeln('Description: Marks a branch as rejected by creating a tag.');
+			Writeln('             This works for local branches or remote branches without needing to check them out.');
+			Writeln('');
+			Writeln('Parameters:');
+			Writeln('  [<remote>]      Optional. The name of the remote to use (defaults to ''origin'').');
+			Writeln('  <branchname>    The name of the branch to reject.');
+			Writeln('');
+			Writeln('Examples:');
+			Writeln('  git-set-rejected AI0001Contribution002-ExperimentalAlgorithm');
+			Writeln('  git-set-rejected upstream feature/new-login-flow');
 			ExitCode := 1;
 			Exit;
 		end;
 
-		vBranchName := ParamStr(1);
+		if ParamCount = 2 then
+		begin
+			vRemoteName := ParamStr(1);
+			vBranchName := ParamStr(2);
+		end
+		else // ParamCount = 1
+		begin
+			// Check if the user accidentally provided a remote instead of a branch.
+			if RemoteExists(ParamStr(1)) then
+			begin
+				Writeln('Error: Missing <branchname> parameter.');
+				Writeln('It looks like you provided a remote name (' + ParamStr(1) + ') but no branch name.');
+				Writeln('Usage: git-set-rejected [<remote>] <branchname>');
+				ExitCode := 1;
+				Exit;
+			end;
+
+			vRemoteName := 'origin';
+			vBranchName := ParamStr(1);
+		end;
+
 		vRejectedTag := 'rejected/' + vBranchName;
-		vRemoteExists := RemoteOriginExists;
 
-		if not BranchExists(vBranchName, vRemoteExists) then
+		// Check if the specified remote exists.
+		vRemoteExists := RemoteExists(vRemoteName);
+
+		// If a remote is involved, fetch to ensure we have the latest information.
+		if vRemoteExists then
 		begin
-			Writeln('Error: Branch ''' + vBranchName + ''' does not exist locally or remotely.');
+			Writeln('Fetching from remote ''' + vRemoteName + ''' to get latest branch information...');
+			vOutput := TStringList.Create;
+			try
+				if ExecuteCommand('git fetch ' + vRemoteName, vOutput) <> 0 then
+				begin
+					Writeln('Warning: "git fetch ' + vRemoteName + '" failed. Proceeding with local data, but it might be stale.');
+					Writeln(vOutput.Text);
+				end;
+			finally
+				vOutput.Free;
+			end;
+		end;
+
+		if not BranchExists(vBranchName, vRemoteName, vRemoteExists) then
+		begin
+			if vRemoteExists then
+				Writeln('Error: Branch ''' + vBranchName + ''' does not exist locally or on remote ''' + vRemoteName + '''.')
+			else
+				Writeln('Error: Branch ''' + vBranchName + ''' does not exist locally (and no remote was specified/found).');
 			ExitCode := 1;
 			Exit;
 		end;
 
-		vBranchHash := GetBranchHash(vBranchName, vRemoteExists);
+		vBranchHash := GetBranchHash(vBranchName, vRemoteName, vRemoteExists);
 		if vBranchHash = '' then
 		begin
 			Writeln('Error: Could not determine commit hash for branch ''' + vBranchName + '''.');
@@ -256,26 +322,31 @@ begin
 			Exit;
 		end;
 
-		DeleteTagIfExists('active/' + vBranchName, vRemoteExists);
-		DeleteTagIfExists('merged/' + vBranchName, vRemoteExists);
+		// Clean up other state tags if they exist
+		DeleteTagIfExists('active/' + vBranchName, vRemoteName, vRemoteExists);
+		DeleteTagIfExists('merged/' + vBranchName, vRemoteName, vRemoteExists);
 
-		Writeln('Creating rejected tag: ' + vRejectedTag);
+		Writeln('Creating rejected tag: ' + vRejectedTag + ' for commit ' + vBranchHash);
 		vOutput := TStringList.Create;
 		try
+			// Create the tag locally, forcing replacement if it exists
 			if ExecuteCommand('git tag -f "' + vRejectedTag + '" "' + vBranchHash + '"', vOutput) <> 0 then
 			begin
 				Writeln('Error: Could not create tag ''' + vRejectedTag + '''');
+				Writeln(vOutput.Text);
 				ExitCode := 1;
 				Exit;
 			end;
 			vOutput.Clear;
 
+			// Push the tag to the remote if it exists
 			if vRemoteExists then
 			begin
-				Writeln('Pushing rejected tag to origin...');
-				if ExecuteCommand('git push -f origin "' + vRejectedTag + '"', vOutput) <> 0 then
+				Writeln('Pushing rejected tag to ' + vRemoteName + '...');
+				if ExecuteCommand('git push -f ' + vRemoteName + ' "refs/tags/' + vRejectedTag + '"', vOutput) <> 0 then
 				begin
-					Writeln('Error: Could not push tag ''' + vRejectedTag + ''' to origin');
+					Writeln('Error: Could not push tag ''' + vRejectedTag + ''' to ' + vRemoteName);
+					Writeln(vOutput.Text);
 					ExitCode := 1;
 					Exit;
 				end;
@@ -285,8 +356,8 @@ begin
 		end;
 
 		Writeln('');
-		Writeln('Branch ' + vBranchName + ' marked as REJECTED.');
-		Writeln('Tag ''' + vRejectedTag + ''' added for reference.');
+		Writeln('Branch ''' + vBranchName + ''' successfully marked as REJECTED.');
+		Writeln('Tag ''' + vRejectedTag + ''' now points to its last commit.');
 
 	except
 		on E: Exception do
